@@ -1,0 +1,18 @@
+<!doctype html><meta name=viewport content="width=device-width"><body><div id=app></div><script>
+const A=document.getElementById('app'),H=location.hash;window.log=[];
+const real=e=>H!='#realtap'||e.type!='click'||e.target.innerText!='Continue'||e.isTrusted;
+function login(otp,err){A.innerHTML=`<ul><li><a href="#" onclick="login(true);return false">OTP</a></li><li><a href="#" onclick="login(false);return false">JioID</a></li></ul>`+(H=='#twins'?'<div style="display:none"><div><div><div><input type=checkbox id=t><label for=t>I agree to the terms</label></div></div></div></div>':'')+(otp?'<input type=tel placeholder=Mobile><button>Generate OTP</button>':`
+<div class=form><p>${err||''}</p><input type=text id=u><input type=password id=p>`+(H=='#nolabel'?`<div><span><input type=checkbox id=sp></span><span>Show Password</span></div><div><span><input type=checkbox id=t></span><span>I agree to the </span><a href=#>terms and privacy policy</a></div>`:`
+<div><input type=checkbox id=sp><label for=sp>Show Password</label></div>
+<div><input type=checkbox id=t style="opacity:0;position:absolute" onclick="return real(event)"><label for=t onclick="agreed=true">I agree to the <a href=#>terms and privacy policy</a></label></div>`)+`
+<button onclick="go(event)">Login</button><a href=#>Forgot Password</a></div>`)}
+window.agreed=false;
+function go(e){const t=document.querySelector('.form #t');if(H=='#agree'&&!agreed){log.push(['refused']);const m=document.createElement('div');m.innerHTML='Please agree to the terms of use <button onclick="this.parentNode.remove()">× Close</button>';A.prepend(m);return}
+log.push(['login',u.value,p.value,t.checked,sp.checked]);const ok=p.value==="p'a\"s\\s1";
+ if(!t.checked||!real(e))return setTimeout(()=>login(false),300);
+ if(H=='#hides'){const f=document.querySelector('.form');f.style.display='none';const n=A.firstChild;const T=setTimeout(()=>ok?plan():login(false,'Invalid JioID or password.'),4000);n.addEventListener('click',()=>clearTimeout(T),true);return}
+ setTimeout(()=>ok?plan():login(false,'Invalid JioID or password.'),1500)}
+function plan(){A.innerHTML=`<h3>Your current plans</h3><p>ACTIVE TEQIP WiFi Plan_2GB/D_IB169 (2.0 GB)( 1.726 GB remaining , expire on: 01/01/2027 00:00:00 )</p><button onclick="if(real(event)){log.push(['continue']);setTimeout(done,1200)}">Continue</button>`}
+function done(){A.innerHTML=`<p>Congratulations! You are now connected to India's largest network.</p><button onclick="log.push(['LOGOUT'])">Logout & disconnect Wi-Fi</button>`}
+login(!H)
+</script>
