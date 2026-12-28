@@ -2,11 +2,13 @@ package app.campusconnect.wifi;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.content.BroadcastReceiver;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.DialogInterface;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.graphics.Typeface;
@@ -19,6 +21,7 @@ import android.net.NetworkRequest;
 import android.net.Uri;
 import android.net.http.SslCertificate;
 import android.net.http.SslError;
+import android.net.wifi.WifiManager;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
@@ -65,7 +68,7 @@ import java.util.Scanner;
  * let portal.js fill the login, tick the terms, press Login and Continue -> check the internet again.
  */
 public class MainActivity extends Activity {
-    private static final String VERSION = "1.4";
+    private static final String VERSION = "1.5";
     private static final String CHECK_URL = "http://connectivitycheck.gstatic.com/generate_204";
     /** Plain http pages a Wi-Fi portal normally redirects. The second is the one Apple devices use. */
     private static final String[] PROBES = {CHECK_URL, "http://captive.apple.com/hotspot-detect.html", "http://neverssl.com/"};
@@ -80,6 +83,14 @@ public class MainActivity extends Activity {
     private final Handler ui = new Handler(Looper.getMainLooper());
     private Vault vault;
     private ConnectivityManager cm;
+    private WifiHelper wifiHelper;
+    private boolean askedForWifi;       // the "turn on Wi-Fi" message is on screen
+    private final BroadcastReceiver wifiSwitch = new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context c, Intent i) {
+            continueIfWifiOn();
+        }
+    };
     private ConnectivityManager.NetworkCallback wifiWatcher;
     private Network wifi;
     private String script;
@@ -118,6 +129,8 @@ public class MainActivity extends Activity {
         vault = new Vault(this);
         cm = (ConnectivityManager) getSystemService(Context.CONNECTIVITY_SERVICE);
         script = readAsset("portal.js");
+        wifiHelper = new WifiHelper(this);
+        registerReceiver(wifiSwitch, new IntentFilter(WifiManager.WIFI_STATE_CHANGED_ACTION));
         if (vault.hasLogin()) {
             showHome();
             start();
@@ -133,7 +146,14 @@ public class MainActivity extends Activity {
     }
 
     @Override
+    protected void onResume() {
+        super.onResume();
+        continueIfWifiOn();
+    }
+
+    @Override
     protected void onDestroy() {
+        unregisterReceiver(wifiSwitch);
         stopRun();
         cm.bindProcessToNetwork(null);
         if (web != null) web.destroy();
@@ -160,6 +180,7 @@ public class MainActivity extends Activity {
     /** The page to enter the login: once on the first day, and later from Account. */
     private void showForm(final boolean firstTime) {
         stopRun();
+        askedForWifi = false;
         stage = null;
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
@@ -186,6 +207,9 @@ public class MainActivity extends Activity {
         box.addView(text("Password", 15, Stage.GOLD, medium, 20));
         box.addView(pass, row(8));
 
+        final EditText wifiName = field(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        wifiName.setText(vault.wifiName());
+
         CheckBox show = check("Show password");
         show.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
             public void onCheckedChanged(CompoundButton v, boolean on) {
@@ -196,7 +220,13 @@ public class MainActivity extends Activity {
         box.addView(show, row(8));
         final CheckBox agree = check("I agree to the JioNet terms and privacy policy. Accept them for me each time I sign in.");
         agree.setChecked(!firstTime);
-        if (firstTime) box.addView(agree, row(4));
+        if (firstTime) {
+            box.addView(agree, row(4));
+        } else {
+            box.addView(text("College Wi-Fi name", 15, Stage.GOLD, medium, 16));
+            box.addView(wifiName, row(8));
+            box.addView(text("Type it exactly as it appears in your Wi-Fi list.", 15, Stage.MIST, textFont, 8));
+        }
 
         final TextView error = text("", 15, Color.rgb(255, 170, 150), textFont, 8);
         box.addView(error);
@@ -212,6 +242,11 @@ public class MainActivity extends Activity {
                 } else {
                     try {
                         vault.save(u, p);
+                        String name = wifiName.getText().toString().trim();
+                        if (!name.equals(vault.wifiName())) {
+                            wifiHelper.withdraw();
+                            vault.saveWifiName(name);
+                        }
                         showHome();
                     } catch (Exception e) {
                         error.setText("This phone could not save the login securely. " + e.getMessage());
@@ -268,7 +303,11 @@ public class MainActivity extends Activity {
         connect = gold("Connect");
         connect.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) {
-                if (!running) start();
+                if (askedForWifi && !wifiHelper.isOn()) {
+                    startActivity(WifiHelper.switchScreen());
+                } else if (!running) {
+                    start();
+                }
             }
         });
         LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(-1, dp(58));
@@ -399,8 +438,24 @@ public class MainActivity extends Activity {
 
     // ---------- the one-tap flow ----------
 
-    private void start() {
+    private void askForWifi() {
         stopRun();
+        askedForWifi = true;
+        controls("Turn on Wi-Fi", false);
+        stage.set(Stage.FAILED, "Please turn on Wi-Fi", "", "Switch it on and the app does the rest. It joins JioNet and signs you in automatically.", 0);
+    }
+
+    private void continueIfWifiOn() {
+        if (askedForWifi && stage != null && wifiHelper.isOn()) start();
+    }
+
+    private void start() {
+        if (!wifiHelper.isOn()) {
+            askForWifi();
+            return;
+        }
+        stopRun();
+        askedForWifi = false;
         running = true;
         tries = 0;
         logins = 0;
@@ -444,14 +499,25 @@ public class MainActivity extends Activity {
         // Asking for Wi-Fi (not just watching it) stops Android from leaving JioNet for mobile data mid-login
         cm.requestNetwork(new NetworkRequest.Builder()
                 .addTransportType(NetworkCapabilities.TRANSPORT_WIFI).build(), wifiWatcher);
-        waitForWifi(me, 10000);
+        log("join college wifi: " + wifiHelper.suggest(vault.wifiName()));
+        ui.postDelayed(new Runnable() {
+            public void run() {
+                if (me == session && running && wifi == null) {
+                    say("Joining JioNet", "This can take a few seconds. If your phone asks to allow Wi-Fi from Campus Connect, tap Allow.", 0.12f);
+                }
+            }
+        }, 2500);
+        waitForWifi(me, 40000);
     }
 
     private void waitForWifi(final int me, int ms) {
         ui.postDelayed(new Runnable() {
             public void run() {
-                if (me == session && running && wifi == null) {
-                    fail("Wi-Fi is not connected", "Join JioNet in Wi-Fi settings, then tap Try again. If it says IP configuration failure, forget JioNet there and join it again.");
+                if (me != session || !running || wifi != null) return;
+                if (!wifiHelper.isOn()) {
+                    askForWifi();
+                } else {
+                    fail("JioNet did not connect", "Join JioNet in Wi-Fi settings, then tap Try again. If it says IP configuration failure, forget JioNet there and join it again.");
                 }
             }
         }, ms);

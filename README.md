@@ -5,7 +5,7 @@
 One-tap login for the college JioNet Wi-Fi. Android 6.0 and above. Plain Java, no libraries.
 
 ## How it works
-1. Finds the Wi-Fi network and checks whether the internet already works.
+1. Asks you to turn on Wi-Fi if it is off, joins the college network (Android 10+), and checks whether the internet already works.
 2. If not, opens the Wi-Fi login page in a hidden WebView, sent through Wi-Fi even when mobile data is on.
 3. `assets/portal.js` picks the JioID tab, fills the login, ticks the terms, and presses Login and Continue.
 4. Checks the internet again and shows the data left.

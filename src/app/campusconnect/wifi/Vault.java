@@ -38,6 +38,15 @@ class Vault {
         return decrypt(prefs.getString("pass", ""));
     }
 
+    /** The Wi-Fi name is not secret, so it is stored as it is. */
+    String wifiName() {
+        return prefs.getString("wifi", "JioNet@NIT");
+    }
+
+    void saveWifiName(String name) {
+        prefs.edit().putString("wifi", name).apply();
+    }
+
     void clear() {
         prefs.edit().clear().apply();
     }
