@@ -24,4 +24,8 @@ Keep `release.keystore` and `keystore.pass` private. Every update must be signed
 
 Fonts: Bodoni Moda and Jost, under the SIL Open Font License (see `assets/fonts`).
 
+## Made by
+- Pavan Teja ([@pavanteja2024](https://github.com/pavanteja2024))
+- HemaSri ([@Hemasri-1239321](https://github.com/Hemasri-1239321))
+
 Student project. Not affiliated with Jio.
